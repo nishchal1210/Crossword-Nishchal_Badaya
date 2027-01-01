@@ -31,7 +31,7 @@ class EngineTests(unittest.TestCase):
 
     def test_stop_and_no_answer_key(self):
         class Fake:
-            def ask(self,role,system,payload):
+            def ask(self,role,system,payload,schema=None):
                 for clue in payload["clues"]:
                     assert "answer" not in clue and "source" not in clue
                     assert set(clue["pattern"])=={"_"}
@@ -44,7 +44,7 @@ class EngineTests(unittest.TestCase):
     def test_correct_reveals_crossing(self):
         class Fake:
             def __init__(self): self.calls=0
-            def ask(self,role,system,payload):
+            def ask(self,role,system,payload,schema=None):
                 self.calls+=1
                 if self.calls==2:
                     assert any(any(ch!="_" for ch in c["pattern"]) for c in payload["clues"])

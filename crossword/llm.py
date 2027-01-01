@@ -19,20 +19,37 @@ class LLM:
         self.cache.mkdir(parents=True, exist_ok=True)
         self.calls = self.hits = self.tokens = 0
 
-    def ask(self, role, system, payload):
+    def ask(self, role, system, payload, schema=None):
         body = {"model": self.models[role],
                 "messages": [{"role":"system","content":system},
                              {"role":"user","content":json.dumps(payload, ensure_ascii=False)}],
                 "temperature": 0, "response_format":{"type":"json_object"},
                 "max_tokens": 3072}
+        # GPT-OSS on Groq supports strict JSON Schema constrained decoding.
+        # Other compatible backends retain the portable JSON object mode.
+        if schema is not None and "api.groq.com" in self.base and body["model"] in (
+                "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"):
+            body["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "crossword_player_guesses", "strict": True, "schema": schema}}
         if "api.groq.com" in self.base and body["model"].startswith("openai/gpt-oss"):
             body["reasoning_effort"] = "low"
         digest = hashlib.sha256(json.dumps([self.base,body],sort_keys=True).encode()).hexdigest()
         path = self.cache / (digest+".json")
         if path.exists():
-            self.hits += 1
-            return json.loads(path.read_text(encoding="utf-8"))
+            try:
+                cached = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(cached,dict):
+                    raise ValueError("cached response is not an object")
+                self.hits += 1
+                return cached
+            except (OSError, ValueError):
+                print("Ignoring invalid response cache entry", flush=True)
         headers = {"Authorization":f"Bearer {self.key}"} if self.key else {}
+        format_repairs = 0
+        def repair_format():
+            nonlocal format_repairs
+            format_repairs += 1
+            body["messages"].append({"role":"user","content":"Return only a complete valid JSON object matching the requested fields. Use concise output without extra text."})
         for i in range(6):
             try:
                 res = requests.post(self.base+"/chat/completions",json=body,headers=headers,timeout=120)
@@ -46,18 +63,35 @@ class LLM:
                 except ValueError: delay = 0
                 time.sleep(min(max(delay, 8*2**i), 120))
                 continue
+            if res.status_code in (400, 422) and body["response_format"]["type"]=="json_schema":
+                # A rejected schema is a protocol problem, not a player miss.
+                # Fall back once to portable JSON mode. The player validates
+                # every key and repairs incomplete objects separately.
+                detail = res.text.lower()
+                if any(term in detail for term in ("schema", "response_format", "structured output", "json_validate_failed")):
+                    print("Strict response format rejected; using JSON mode with application validation",flush=True)
+                    body["response_format"] = {"type":"json_object"}
+                    continue
+            if res.status_code in (400, 422) and "json_validate_failed" in res.text.lower() and format_repairs < 2 and i < 5:
+                repair_format()
+                continue
             if not res.ok:
                 raise RuntimeError(f"LLM request failed: HTTP {res.status_code}; check model and credentials")
             self.calls += 1
-            data = res.json()
-            self.tokens += data.get("usage",{}).get("total_tokens",0)
-            content = data["choices"][0]["message"]["content"]
             try:
+                data = res.json()
+                self.tokens += (data.get("usage") or {}).get("total_tokens",0) or 0
+                content = data["choices"][0]["message"]["content"]
                 parsed = json.loads(content)
-                if not isinstance(parsed,dict): raise ValueError("expected object")
-            except (ValueError, TypeError):
-                if i==5: raise RuntimeError("Model failed to return a JSON object")
+                if not isinstance(parsed,dict):
+                    raise ValueError("expected object")
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+                if i==5 or format_repairs>=2:
+                    raise RuntimeError("Model failed to return a complete JSON object after bounded repair")
+                repair_format()
                 continue
-            path.write_text(json.dumps(parsed,ensure_ascii=False), encoding="utf-8")
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(parsed,ensure_ascii=False), encoding="utf-8")
+            temp.replace(path)
             return parsed
         raise RuntimeError("Unreachable")

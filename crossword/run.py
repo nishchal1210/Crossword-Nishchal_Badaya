@@ -14,6 +14,8 @@ from .player import all_plays
 from .policy import Policy, loss
 from .llm import LLM
 
+EXPERIMENT_VERSION="v3-structured-player"
+
 TRAIN=["2026-12-20","2026-12-21","2026-12-22","2026-12-23","2026-12-24"]
 FINAL=["2026-12-29","2026-12-30","2027-01-02"]
 
@@ -44,6 +46,8 @@ def training(args,llm,out):
     checkpoint=out/"training_state.json"
     if args.resume and checkpoint.exists():
         state=read(checkpoint)
+        if state.get("experiment_version") != EXPERIMENT_VERSION:
+            raise ValueError("Checkpoint uses a different player version; restart all five rounds for fair evaluation")
         if state["dates"]!=args.train_dates or state["models"]!=llm.models or state["beam_width"]!=args.beam_width:
             raise ValueError("Resume configuration differs from saved experiment")
         policy=Policy(**state["policy"]); log=state["log"]
@@ -62,7 +66,7 @@ def training(args,llm,out):
                     "selected_features":{wid:{"topic":c.topic,"level":c.level,"familiarity":c.familiarity} for wid,c in by_id.items()},
                     "change":update})
         dump(out/"improvement_log.json",log)
-        dump(checkpoint,{"dates":args.train_dates,"models":llm.models,"beam_width":args.beam_width,"policy":asdict(policy),"log":log})
+        dump(checkpoint,{"experiment_version":EXPERIMENT_VERSION,"dates":args.train_dates,"models":llm.models,"beam_width":args.beam_width,"policy":asdict(policy),"log":log})
         print(f"Scores: {scores(puzzle)}, loss={total_loss(puzzle)}",flush=True)
     return policy
 
@@ -83,7 +87,7 @@ def evaluate(args,llm,out,policy):
     assert frozen==policy_hash(policy)
     base_loss=sum(r["baseline_loss"] for r in comparisons)
     final_loss=sum(r["learned_loss"] for r in comparisons)
-    dump(out/"evaluation.json",{"dates":args.final_dates,"models":llm.models,"frozen_policy_sha256":frozen,
+    dump(out/"evaluation.json",{"experiment_version":EXPERIMENT_VERSION,"dates":args.final_dates,"models":llm.models,"frozen_policy_sha256":frozen,
                                 "comparisons":comparisons,"baseline_total_loss":base_loss,"learned_total_loss":final_loss})
     rows="\n".join(f"| {r['date']} | {list(r['baseline'].values())} | {list(r['learned'].values())} | {r['baseline_loss']} → {r['learned_loss']} |" for r in comparisons)
     verdict="improved" if final_loss<base_loss else "did not improve" if final_loss==base_loss else "performed worse"
@@ -129,6 +133,8 @@ def main():
         policy=training(args,llm,out)
     else:
         state=read(out/"training_state.json")
+        if state.get("experiment_version") != EXPERIMENT_VERSION:
+            raise ValueError("Checkpoint uses a different player version; train with the current implementation first")
         if len(state["log"])!=5 or set(state["dates"]) & set(args.final_dates): raise ValueError("Incomplete or contaminated training")
         if state["models"]!=llm.models or state["beam_width"]!=args.beam_width:
             raise ValueError("Frozen experiment configuration differs")
