@@ -42,6 +42,9 @@ def fits(p,b,words):
         elif (r+dc,c+dr) in b or (r-dc,c-dr) in b: return False
     return crosses>0
 
+class LayoutNotFound(RuntimeError):
+    """A bounded search exhausted its beam, not a proof of infeasibility."""
+
 def build(words,policy,width=55):
     if len(words)<8: raise ValueError("Need eight candidates")
     letter_index={}
@@ -87,9 +90,20 @@ def build(words,policy,width=55):
                     if depth==7 and len({words[p.index].topic for p in new})<3: continue
                     choices[new]=rank(new)
         if not choices:
-            raise RuntimeError(f"No valid layout at depth {depth+1}; increase candidate variety or beam width")
+            raise LayoutNotFound(f"No valid layout at depth {depth+1}; increase candidate variety or beam width")
         active=sorted(choices,key=lambda p:choices[p])[:width]
     return min(active,key=rank)
+
+def build_robust(words, policy, width=55):
+    if width < 1:
+        raise ValueError("Beam width must be positive")
+    # Same deterministic fallback for training, learned and baseline policies.
+    for trial_width in (width, width*3, width*6):
+        try:
+            return build(words, policy, width=trial_width)
+        except LayoutNotFound as error:
+            print(f"Layout search width={trial_width}: {error}", flush=True)
+    raise LayoutNotFound("No valid eight-word layout after three bounded searches")
 
 def render(placements,words,corpus,puzzle_id,day):
     b=board(placements,words)

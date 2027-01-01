@@ -9,7 +9,7 @@ import json
 from check_puzzle import check
 from .news import load_news, manifest
 from .candidates import build_candidates
-from .grid import build, render
+from .grid import build_robust, render
 from .player import all_plays
 from .policy import Policy, loss
 from .llm import LLM
@@ -26,7 +26,7 @@ def dump(path,x):
 def read(path): return json.loads(Path(path).read_text(encoding="utf-8"))
 
 def create_and_play(llm,policy,pool,news,pid,day,width):
-    ps=build(pool,policy,width=width)
+    ps=build_robust(pool,policy,width=width)
     puzzle,by_id=render(ps,pool,news,pid,day)
     # Structural validation before any external player call (placeholder plays
     # used only for validation, never saved or scored as real attempts).
