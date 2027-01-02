@@ -87,7 +87,7 @@ runs/assignment/
   usage.json
 ```
 
-The final report summarizes actual plays. The assignment submission uses the three checked final puzzle JSONs, the generated improvement log, the one-page report, and this repo link. In the submission run, the final clues were reviewed against source articles after the frozen comparison. The edited puzzles were replayed with the same player, and the report records those scores separately. The sample puzzle is a test fixture.
+The three submitted puzzle JSONs are the final creator’s original autonomous outputs, with their original clues and persona play logs. The submission also includes the generated improvement log, the one-page report, and this repo link. The editorial replay was a later clue-quality diagnostic. The sample puzzle is a test fixture.
 
 ## Limitations
 
