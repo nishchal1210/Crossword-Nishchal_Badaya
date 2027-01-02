@@ -8,7 +8,7 @@ from crossword.grid import build,render
 from crossword.player import reading_view,play
 from crossword.policy import Policy,loss
 
-SAMPLE=json.loads((Path(__file__).parent/"sample_puzzle.json").read_text())
+SAMPLE=json.loads((Path(__file__).resolve().parents[1]/"sample_puzzle.json").read_text(encoding="utf-8"))
 
 class EngineTests(unittest.TestCase):
     def test_official_sample(self):

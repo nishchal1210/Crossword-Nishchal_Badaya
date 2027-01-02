@@ -10,27 +10,45 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env
-# Edit .env locally: GROQ_API_KEY=your key. Never commit .env.
+# Configure .env for your model backend before training.
 python -m unittest discover -s tests -v
 python -m crossword train
 ```
 
 Linux/macOS: activate with `source .venv/bin/activate` and copy with `cp .env.example .env`.
 
-The single train command performs exactly five rounds (December 20–24, 2026), one day and one puzzle per round, updates the policy after all three fixed persona plays, and logs results. A resumed interrupted run uses `python -m crossword train --resume`. Only resume checkpoints from the identical experiment version and model configuration; an older version requires restarting all five rounds. API keys remain local or in GitHub Actions secrets. For Ollama, configure LLM_BASE_URL and CREATOR_MODEL/PLAYER_MODEL in .env; keep them unchanged for the entire experiment. The default models are Groq GPT-OSS 120B (creator) and GPT-OSS 20B (fixed player), to separate generator and solver and reduce pressure on a single free-tier quota. Rate limits may require resuming after the daily reset.
+The train command runs exactly five rounds (December 20–24, 2026), one day and one puzzle per round. It updates the policy after all three fixed persona plays and saves the results. Use `python -m crossword train --resume` to continue an interrupted run with the same experiment version and model settings.
 
-On January 3, 2027, after January 2 news is available, run:
+### Ollama configuration for the submission run
+
+Install Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_CONTEXT_LENGTH=16384` in the Ollama server environment. The example `.env` uses these settings for both training and evaluation:
+
+```dotenv
+GROQ_API_KEY=
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+CREATOR_MODEL=qwen3:8b
+PLAYER_MODEL=qwen3:8b
+LLM_REASONING_EFFORT=none
+```
+
+Use the port configured for your server. Ollama runs inference locally and avoids hosted API quotas. Turning off reasoning leaves the completion budget available for the JSON response. The creator and player use separate prompts, and the player receives only the allowed reading and puzzle state. Keep the model settings fixed across all rounds and evaluation.
+
+To compare the initial policy (V0) with the frozen five-round policy (V5) before the final evaluation, run:
 
 ```bash
-python -m crossword final
+python -m crossword preliminary
+```
+
+The preliminary comparison defaults to December 26–28, 2026. Override those dates with `--preliminary-dates YYYY-MM-DD YYYY-MM-DD YYYY-MM-DD`. Dates must be distinct from training and final dates. Both policies use the same news, candidates, and player configuration for each date. The command writes to `runs/assignment/preliminary/`, with separate baseline and learned puzzles, source manifests, and a report with per-persona scores, total loss, the percentage of plays in the 5–6 target range, and checker results. The puzzles include source links for manual clue review.
+
+Choose three unseen news dates, including the day before you actually submit. For submission on January 2, 2027, the final run is:
+
+```bash
+python -m crossword final --submission-date 2027-01-02 --final-dates 2026-12-29 2026-12-30 2027-01-01
 python check_puzzle.py runs/assignment/final/*.json
 ```
 
-Final evaluates the frozen learned creator and frozen initial policy on December 29, December 30 and January 2 news, with an identical candidate pool and identical player configuration. It does **not** learn from held-out scores. To run both phases consecutively once all dates exist: `python -m crossword all`. Dates are configurable using `--train-dates` (5), `--final-dates` (3), and `--submission-date`. Dates must be distinct, and the final set must include the day before submission.
-
-### GitHub Actions
-
-Add `GROQ_API_KEY` as a repository Actions secret. The experiment runs on a push affecting the engine and supports manual workflow dispatch. Download the `crossword-results` artifact from the run page. For final evaluation, select "Run workflow", choose `final` and provide the successful training run ID (also used to resume incomplete training runs). The workflow restores that run's artifact and uploads the new results. It never uploads raw article bodies or LLM prompt caches. Manual runs and training may consume free API quota; no fabricated fallback scores.
+Final evaluates the frozen learned and initial policies with an identical candidate pool and fixed player configuration for each date. The training date, final date, and submission date options are `--train-dates` (5), `--final-dates` (3), and `--submission-date`. To run training and final evaluation together, pass the same date options to `python -m crossword all`. Use the same `--out` directory for training and evaluation when overriding the default.
 
 ## Architecture
 
@@ -69,7 +87,7 @@ runs/assignment/
   usage.json
 ```
 
-The final report is generated only from actual runs; no claim of improvement until evaluation completes. Send the three final JSON files, improvement log, one-page report and this repository link (after reviewing results). Sample fixture is only for structural tests, never training or evaluation.
+The final report summarizes actual plays. The assignment submission uses the three checked final puzzle JSONs, the generated improvement log, the one-page report, and this repo link. In the submission run, the final clues were reviewed against source articles after the frozen comparison. The edited puzzles were replayed with the same player, and the report records those scores separately. The sample puzzle is a test fixture.
 
 ## Limitations
 

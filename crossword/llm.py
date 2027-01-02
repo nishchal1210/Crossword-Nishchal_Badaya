@@ -15,6 +15,7 @@ class LLM:
         if not self.key and "api.groq.com" in self.base:
             raise RuntimeError("Set GROQ_API_KEY in .env or your environment.")
         self.models = {r: os.getenv(r.upper()+"_MODEL", default) for r,default in (("creator","openai/gpt-oss-120b"),("player","openai/gpt-oss-20b"))}
+        self.reasoning_effort = os.getenv("LLM_REASONING_EFFORT") or None
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
         self.calls = self.hits = self.tokens = 0
@@ -31,7 +32,9 @@ class LLM:
                 "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"):
             body["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "crossword_player_guesses", "strict": True, "schema": schema}}
-        if "api.groq.com" in self.base and body["model"].startswith("openai/gpt-oss"):
+        if self.reasoning_effort is not None:
+            body["reasoning_effort"] = self.reasoning_effort
+        elif "api.groq.com" in self.base and body["model"].startswith("openai/gpt-oss"):
             body["reasoning_effort"] = "low"
         digest = hashlib.sha256(json.dumps([self.base,body],sort_keys=True).encode()).hexdigest()
         path = self.cache / (digest+".json")

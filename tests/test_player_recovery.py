@@ -7,7 +7,7 @@ from pathlib import Path
 from crossword.player import collect_guesses, guess_schema, play, public_clues
 from check_puzzle import check
 
-SAMPLE = json.loads((Path(__file__).parent/"sample_puzzle.json").read_text())
+SAMPLE = json.loads((Path(__file__).resolve().parents[1]/"sample_puzzle.json").read_text(encoding="utf-8"))
 
 def payload():
     clues = public_clues(SAMPLE["words"], {w["id"] for w in SAMPLE["words"]}, {})

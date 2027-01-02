@@ -60,6 +60,15 @@ class LLMProtocolTests(unittest.TestCase):
             self.assertEqual(self.llm.ask("creator","test",{}),{"candidates":[]})
             self.assertEqual(post.call_count,2)
 
+    def test_ollama_reasoning_effort_override(self):
+        with patch.dict(os.environ, {"LLM_BASE_URL":"http://localhost:11434/v1",
+                                     "CREATOR_MODEL":"qwen3:8b",
+                                     "LLM_REASONING_EFFORT":"none"}):
+            ollama = LLM(self.tmp.name)
+        with patch("crossword.llm.requests.post", return_value=success('{"candidates":[]}')) as post:
+            self.assertEqual(ollama.ask("creator","test",{}),{"candidates":[]})
+        self.assertEqual(post.call_args.kwargs["json"]["reasoning_effort"], "none")
+
     def test_auth_failure_not_treated_as_player_miss(self):
         with patch("crossword.llm.requests.post",return_value=Response(401,{"error":{"message":"unauthorized"}})) as post:
             with self.assertRaisesRegex(RuntimeError,"HTTP 401"):
